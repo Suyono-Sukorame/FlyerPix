@@ -15,3 +15,9 @@ app/build/
 app/.cxx/
 *.md
 !README.md
+!.kiro/specs/**/*.md
+
+# Rust build artifacts (from app/src/main/cpp/rust)
+app/src/main/cpp/rust/target/
+app/src/main/cpp/rust/.cargo/
+**/*.rs.bk

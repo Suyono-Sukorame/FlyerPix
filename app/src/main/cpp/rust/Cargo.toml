@@ -1,0 +1,33 @@
+[package]
+name = "flyerpix-rust-engine"
+version = "0.1.0"
+edition = "2021"
+authors = ["FlyerPix Team"]
+description = "Rust-based image processing and geometric math engine for FlyerPix"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+rayon = "1.7"
+nalgebra = { version = "0.33", features = ["serde-serialize"] }
+ndarray = "0.15"
+parking_lot = "0.12"
+log = "0.4"
+
+[dev-dependencies]
+proptest = "1.4"
+criterion = "0.5"
+quickcheck = "1.0"
+quickcheck_macros = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 0
+debug = true
