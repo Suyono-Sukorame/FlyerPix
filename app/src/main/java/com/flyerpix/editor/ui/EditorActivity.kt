@@ -73,6 +73,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.*
 import kotlin.math.min
+import kotlin.math.roundToInt
+
 
 class EditorActivity : AppCompatActivity(), TabSticker.TabStickerListener {
     private val PERMISSIONS_REQUEST_CAMERA_BG = 100
@@ -254,24 +256,55 @@ class EditorActivity : AppCompatActivity(), TabSticker.TabStickerListener {
         val bmpW = bitmap.width.toFloat()
         val bmpH = bitmap.height.toFloat()
 
-        // Gambar masuk dengan skala contain penuh (100%): sisi terpanjang pas
-        // dengan dimensi canvas, sehingga gambar 1080×1350 di canvas 1080×1350
-        // mengisi penuh kanvas saat scale = 100%. Bitmap langsung di-resize
-        // supaya layer.scale selalu 1f (100%) dan konsisten dengan fitur Scale.
-        val fit = min(docW / bmpW, docH / bmpH)
-        val finalW = (bmpW * fit).toInt().coerceAtLeast(1)
-        val finalH = (bmpH * fit).toInt().coerceAtLeast(1)
-        val bmp = if (finalW != bitmap.width || finalH != bitmap.height)
-            Bitmap.createScaledBitmap(bitmap, finalW, finalH, true)
+        // ── Fit / Fill Logic ──────────────────────────────────────────────────
+        // Strategi:
+        //  1. Jika aspect ratio gambar sama dengan canvas (toleransi 2%) →
+        //     "fill exact": scale ke ukuran canvas persis tanpa letterbox.
+        //     Ini mencakup kasus: gambar 1080×1350 ke canvas 1080×1350,
+        //     dan gambar yang sedikit berbeda karena crop rounding/EXIF.
+        //  2. Jika gambar lebih besar dari canvas di salah satu axis →
+        //     "contain": scale turun agar muat, pertahankan aspek.
+        //  3. Jika gambar lebih kecil dan aspect berbeda → tidak diperbesar.
+        val scaleX = docW / bmpW
+        val scaleY = docH / bmpH
+        val canvasAspect = docW / docH
+        val bmpAspect = bmpW / bmpH
+        val aspectMatch = kotlin.math.abs(canvasAspect - bmpAspect) / canvasAspect < 0.02f
+
+        val fit: Float = when {
+            // Aspect ratio sama/mendekati canvas → fill ke ukuran canvas penuh
+            aspectMatch -> {
+                // Scale ke ukuran canvas: pakai min agar tidak overflow canvas
+                min(scaleX, scaleY)
+            }
+            // Gambar lebih besar dari canvas di salah satu axis → contain
+            scaleX < 1f || scaleY < 1f -> min(scaleX, scaleY)
+            // Gambar lebih kecil dari canvas dan aspect berbeda → tidak diperbesar
+            else -> 1f
+        }
+
+        // Hitung dimensi akhir bitmap yang akan disimpan di layer (dalam doc space).
+        // Saat fit < 1: gambar diperkecil; saat fit > 1: gambar diperbesar ke canvas.
+        val finalW = (bmpW * fit).roundToInt().coerceAtLeast(1)
+        val finalH = (bmpH * fit).roundToInt().coerceAtLeast(1)
+
+        // Paksa bitmap ke ukuran canvas persis saat aspect match (eliminasi floating-point gap)
+        val targetW = if (aspectMatch) docW.toInt() else finalW
+        val targetH = if (aspectMatch) docH.toInt() else finalH
+
+        val bmp = if (targetW != bitmap.width || targetH != bitmap.height)
+            Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
         else bitmap
 
-        // ── OPSI A+C: Store fit ratio untuk relative scale calculation ────────
-        val layer = ImageLayer(bitmap = bmp, scale = 1f, fitRatio = fit, layerName = "Image")
-        // Tengahkan di canvas supaya gambar contain selalu proporsional di tengah
-        layer.x = (docW - finalW) / 2f
-        layer.y = (docH - finalH) / 2f
+        // Store fit ratio untuk relative scale calculation di ObjectPanelController
+        val effectiveFit = if (aspectMatch) min(scaleX, scaleY) else fit
+        val layer = ImageLayer(bitmap = bmp, scale = 1f, fitRatio = effectiveFit, layerName = "Image")
+        // Tengahkan di canvas
+        layer.x = (docW - targetW) / 2f
+        layer.y = (docH - targetH) / 2f
         pixelCanvasView.addLayer(layer)
     }
+
 
     // ── Project Management State & Launcher (Prompt 48) ───────────────────────
 
@@ -814,7 +847,10 @@ class EditorActivity : AppCompatActivity(), TabSticker.TabStickerListener {
         canvasRatioW = width
         canvasRatioH = height
         val ratio = canvasDimRatio()
-        binding.motionLayout.getConstraintSet(R.id.start)?.setDimensionRatio(R.id.canvasCard, ratio)
+        binding.motionLayout.getConstraintSet(R.id.start)?.let { cs ->
+            cs.setDimensionRatio(R.id.canvasCard, ratio)
+            cs.applyTo(binding.motionLayout)
+        }
         binding.motionLayout.getConstraintSet(R.id.end)?.setDimensionRatio(R.id.canvasCard, ratio)
         binding.motionLayout.requestLayout()
         fitCanvasToOpenPanels()
@@ -2039,6 +2075,7 @@ class EditorActivity : AppCompatActivity(), TabSticker.TabStickerListener {
         }
         val cs = binding.motionLayout.getConstraintSet(R.id.start)
         if (cs != null) {
+            cs.setDimensionRatio(R.id.canvasCard, null)
             cs.constrainWidth(R.id.canvasCard, w)
             cs.constrainHeight(R.id.canvasCard, h)
             cs.setVerticalBias(R.id.canvasCard, 0f)
@@ -2047,6 +2084,7 @@ class EditorActivity : AppCompatActivity(), TabSticker.TabStickerListener {
             cs.setMargin(R.id.canvasCard, ConstraintSet.END, 0)
             cs.setMargin(R.id.canvasCard, ConstraintSet.TOP, topMarginPx)
             cs.setMargin(R.id.canvasCard, ConstraintSet.BOTTOM, bottomMargin)
+            cs.applyTo(binding.motionLayout)
         }
         if (lp != null) {
             lp.width = w
@@ -2065,7 +2103,7 @@ class EditorActivity : AppCompatActivity(), TabSticker.TabStickerListener {
         val density = resources.displayMetrics.density
         val topMargin = (8 * density).toInt()
         val bottomMargin = (56 * density).toInt()
-        val ratio = "${pixelCanvasView.canvasWidth}:${pixelCanvasView.canvasHeight}"
+        val ratio = canvasDimRatio()
         // Idempoten: kanvas sudah full & rasio masih sama → tidak perlu requestLayout.
         // Mencegah feedback-loop layout yang sama seperti applyCanvasSize.
         val lp = binding.canvasCard.layoutParams as? android.view.ViewGroup.MarginLayoutParams
@@ -2086,6 +2124,7 @@ class EditorActivity : AppCompatActivity(), TabSticker.TabStickerListener {
             cs.setMargin(R.id.canvasCard, ConstraintSet.END, 0)
             cs.setMargin(R.id.canvasCard, ConstraintSet.TOP, topMargin)
             cs.setMargin(R.id.canvasCard, ConstraintSet.BOTTOM, bottomMargin)
+            cs.applyTo(binding.motionLayout)
         }
         if (lp != null) {
             lp.width = 0

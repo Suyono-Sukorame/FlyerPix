@@ -4455,12 +4455,9 @@ private var cylinderTiltStartRadiusY: Float = 0f
             return true
         }
 
-        // ── Phase 1: Long-press to toggle Canvas Debug Overlay ────────────────
+        // Long-press: tidak melakukan apa-apa (debug overlay dihapus dari gesture ini)
         override fun onLongPress(e: MotionEvent) {
-            canvasSizeDebugEnabled = !canvasSizeDebugEnabled
-            val msg = if (canvasSizeDebugEnabled) "✓ Canvas debug ON" else "✗ Canvas debug OFF"
-            android.util.Log.d("FlyerPixDebug", msg)
-            invalidate()
+            // Intentionally left empty — debug overlay no longer triggered by long press
         }
     })
 
@@ -6658,8 +6655,9 @@ private var cylinderTiltStartRadiusY: Float = 0f
         private const val PROFILE_TAG = "FlyerPixProfile"
         @Volatile var profileEnabled = false
         
-        // ── Phase 1: Canvas Size Debug Overlay (OPSI E) ────────────────────────
-        @Volatile var canvasSizeDebugEnabled = false  // Toggle debug overlay
+        // ── Canvas Size Debug Overlay ─────────────────────────────────────────
+        // Nonaktif secara default; tidak pernah muncul di production.
+        @Volatile var canvasSizeDebugEnabled = false
 
         /** Alpha grain noise (setara [noisePaint] Skia). */
         const val NOISE_OVERLAY_ALPHA = 26
